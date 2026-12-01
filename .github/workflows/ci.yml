@@ -43,7 +43,7 @@ jobs:
           ready=0
           for i in $(seq 1 40); do
             kill -0 "$pid" || { cat "$out/server.log"; exit 1; }
-            if curl -sf -o /dev/null -X OPTIONS http://localhost:18101/mcp; then
+            if python3 -c 'import socket; socket.create_connection(("127.0.0.1", 18101), timeout=1).close()' 2>/dev/null; then
               ready=1
               break
             fi
