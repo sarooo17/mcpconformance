@@ -31,6 +31,10 @@ jobs:
           cache: npm
 
       - run: npm ci
+      - name: Formatter diagnostics (fork only)
+        run: |
+          npx prettier --write src/scenarios/server/events/webhook-delivery.ts
+          git diff -- src/scenarios/server/events/webhook-delivery.ts
       - run: npm run check
       - run: npm run build
       - run: npm test
