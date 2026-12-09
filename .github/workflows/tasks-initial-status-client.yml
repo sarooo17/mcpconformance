@@ -1,0 +1,84 @@
+name: Tasks client and compatibility validation
+on:
+  push:
+    branches:
+      - validation/tasks-initial-status-client
+permissions:
+  contents: read
+jobs:
+  conformance-full:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx prettier --write src/scenarios/server/tasks/{lifecycle,initial-status-repro.test}.ts
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+  client:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: modelcontextprotocol/ext-tasks
+          ref: 09781e83a0ff0367b7df591ceb21ad9562d0e229
+          path: .ext-tasks
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: .ext-tasks/package-lock.json
+      - run: npm ci
+        working-directory: .ext-tasks
+      - name: Run existing upstream client suite
+        run: npm test
+        working-directory: .ext-tasks
+      - name: Reproduce redundant requests on the actual library
+        run: |
+          cp .github/tasks-validation/client-probe.test.ts .ext-tasks/packages/ext-tasks/src/client/
+          cd .ext-tasks/packages/ext-tasks
+          TASK_SEED_PHASE=baseline npx vitest run src/client/client-probe.test.ts --reporter=verbose
+      - name: Verify backwards-compatible optimization
+        run: |
+          node .github/tasks-validation/patch-client.mjs
+          cd .ext-tasks/packages/ext-tasks
+          TASK_SEED_PHASE=optimized npx vitest run src/client/client-probe.test.ts --reporter=verbose
+      - name: Typecheck and full regression suite with compatibility path
+        run: |
+          cd .ext-tasks
+          npm run typecheck --workspace @modelcontextprotocol/ext-tasks
+          TASK_SEED_PHASE=optimized npm test
+  strict-runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: modelcontextprotocol/ext-tasks
+          ref: 09781e83a0ff0367b7df591ceb21ad9562d0e229
+          path: .ext-tasks
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: .ext-tasks/package-lock.json
+      - run: npm ci
+        working-directory: .ext-tasks
+      - name: Apply proposed strict contract
+        run: node .github/tasks-validation/patch-schema.mjs
+      - name: Identify regressions with strict runtime validation
+        run: npm test
+        working-directory: .ext-tasks
