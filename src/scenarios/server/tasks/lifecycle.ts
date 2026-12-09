@@ -167,29 +167,45 @@ The server MUST advertise \`io.modelcontextprotocol/tasks\` under
         }
         if (result.task) {
           errs.push(
-            'CreateTaskResult MUST be flat (Result & Task); there must be no nested `task` wrapper key'
+            'CreateTaskResult MUST be flat; there must be no nested `task` wrapper key'
           );
         }
         if (!result.taskId) {
           errs.push('CreateTaskResult MUST carry top-level taskId');
         }
-        if (!result.status) {
-          errs.push('CreateTaskResult MUST carry top-level status');
-        }
-        if ('result' in result) {
-          errs.push(
-            'CreateTaskResult MUST NOT carry `result` (lives on tasks/get DetailedTask)'
-          );
-        }
-        if ('error' in result) {
-          errs.push(
-            'CreateTaskResult MUST NOT carry `error` (lives on tasks/get DetailedTask)'
-          );
-        }
-        if ('inputRequests' in result) {
-          errs.push(
-            'CreateTaskResult MUST NOT carry `inputRequests` (lives on tasks/get DetailedTask)'
-          );
+        const isRecord = (value: unknown): value is Record<string, unknown> =>
+          typeof value === 'object' && value !== null && !Array.isArray(value);
+        // ext-tasks #40: the creation snapshot may already carry detailed state.
+        // Keep the generic result envelope open to extension fields.
+        switch (result.status) {
+          case 'working':
+          case 'cancelled':
+            break;
+          case 'completed':
+            if (!isRecord(result.result)) {
+              errs.push('completed CreateTaskResult MUST carry a result object');
+            }
+            break;
+          case 'input_required':
+            if (!isRecord(result.inputRequests)) {
+              errs.push(
+                'input_required CreateTaskResult MUST carry an inputRequests object'
+              );
+            }
+            break;
+          case 'failed':
+            if (
+              !isRecord(result.error) ||
+              !Number.isInteger(result.error.code) ||
+              typeof result.error.message !== 'string'
+            ) {
+              errs.push(
+                'failed CreateTaskResult MUST carry an error with integer code and string message'
+              );
+            }
+            break;
+          default:
+            errs.push('CreateTaskResult MUST carry a valid Task status');
         }
         // Timestamps — both keys present, both ISO-8601 formatted. Per
         // SEP-2663 these are required on every TaskInfoV2. See

@@ -1,0 +1,55 @@
+name: Tasks initial status candidate
+on:
+  push:
+    branches:
+      - validation/tasks-initial-status-candidate
+permissions:
+  contents: read
+jobs:
+  conformance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx prettier --write src/scenarios/server/tasks/{lifecycle,initial-status-repro.test}.ts
+      - run: npm run typecheck
+      - run: npx vitest run src/scenarios/server/tasks/lifecycle.test.ts src/scenarios/server/tasks/initial-status-repro.test.ts --reporter=verbose
+  schemas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/checkout@v6
+        with:
+          repository: modelcontextprotocol/ext-tasks
+          ref: 09781e83a0ff0367b7df591ceb21ad9562d0e229
+          path: .ext-tasks
+          persist-credentials: false
+      - run: npm ci
+        working-directory: .ext-tasks
+      - name: Baseline schema and runtime matrix
+        run: |
+          cp .github/tasks-validation/{tasks-matrix.mjs,zod-probe.ts} .ext-tasks/
+          node .github/tasks-validation/json-probe.mjs baseline
+          cd .ext-tasks && npx tsx zod-probe.ts baseline
+      - name: Test candidate on actual schema generator and runtime
+        run: |
+          node .github/tasks-validation/patch-schema.mjs
+          (cd .ext-tasks && npm run generate:schemas)
+          node .github/tasks-validation/json-probe.mjs candidate
+          (cd .ext-tasks && npx tsx zod-probe.ts candidate)
+      - name: Check TypeScript compatibility of strict candidate
+        run: npm run typecheck --workspace @modelcontextprotocol/ext-tasks
+        working-directory: .ext-tasks
