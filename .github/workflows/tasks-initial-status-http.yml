@@ -1,0 +1,59 @@
+name: Tasks initial status HTTP and SDK validation
+on:
+  push:
+    branches:
+      - validation/tasks-initial-status-http
+permissions:
+  contents: read
+jobs:
+  http:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Reproduce both inverted verdicts on upstream over HTTP
+        run: |
+          file=src/scenarios/server/tasks/lifecycle.ts
+          git show 96a6f9478b7f2e125cf0360a213383cf57533893:$file > "$file"
+          TASK_HTTP_PHASE=baseline npx vitest run src/scenarios/server/tasks/initial-status-http.test.ts --reporter=verbose
+      - name: Verify the candidate over HTTP
+        run: |
+          git restore src/scenarios/server/tasks/lifecycle.ts
+          npx vitest run src/scenarios/server/tasks/initial-status-http.test.ts --reporter=verbose
+  sdk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: panyam/mcpkit
+          ref: 8b9f787d88b5dfcf4512bb15559dbd93db483d7b
+          path: .mcpkit
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: .mcpkit/examples/tasks-v2/go.mod
+          cache-dependency-path: .mcpkit/examples/tasks-v2/go.sum
+      - run: npm ci
+      - name: Build unmodified mcpkit server example
+        working-directory: .mcpkit/examples/tasks-v2
+        run: go build -o "$RUNNER_TEMP/tasks-server" .
+      - name: Run actual SDK wire probe and lifecycle
+        run: |
+          MCPKIT_STATELESS_MODE=stateless "$RUNNER_TEMP/tasks-server" --serve > "$RUNNER_TEMP/tasks-server.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; cat "$RUNNER_TEMP/tasks-server.log"' EXIT
+          npx tsx .github/tasks-validation/mcpkit-probe.ts
