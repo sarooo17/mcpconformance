@@ -12,7 +12,8 @@ const base = {
 const result = { resultType: "complete", content: [{ type: "text", text: "done" }] };
 const error = { code: -32603, message: "fixture protocol failure", data: { trace: "x" } };
 const inputRequests = { roots: { method: "roots/list" } };
-const optimized = process.env.TASK_SEED_PHASE === "optimized";
+const strict = process.env.TASK_SEED_PHASE === "strict";
+const optimized = strict || process.env.TASK_SEED_PHASE === "optimized";
 
 describe("initial task state dispatch trace", () => {
   const cases = [
@@ -56,13 +57,19 @@ describe("initial task state dispatch trace", () => {
       onInputRequest: async () => { inputCalls++; return { roots: [] } as never; },
     });
     try {
+      if (strict && c.label.startsWith("legacy ")) {
+        await expect(session.callTool("probe")).rejects.toThrow();
+        expect(port.requests.map((request) => expectRecord(request).method)).toEqual(["tools/call"]);
+        console.log(JSON.stringify({ phase: "strict", label: c.label, rejected: true }));
+        return;
+      }
       const execution = await session.callTool("probe");
       const outcome = await execution.result();
       const methods = port.requests.map((request) => expectRecord(request).method);
       const expected = c.status === "input_required"
         ? (optimized && c.inline ? ["tools/call","tasks/update","tasks/get"] : ["tools/call","tasks/get","tasks/update","tasks/get"])
         : (optimized && c.inline ? ["tools/call"] : ["tools/call","tasks/get"]);
-      console.log(JSON.stringify({ phase: optimized ? "optimized" : "baseline", label: c.label, methods, outcome: outcome.status, inputCalls }));
+      console.log(JSON.stringify({ phase: strict ? "strict" : optimized ? "optimized" : "baseline", label: c.label, methods, outcome: outcome.status, inputCalls }));
       expect(methods).toEqual(expected);
       expect(outcome).toMatchObject({ status: c.terminal });
       if(c.terminal === "completed") expect(outcome).toMatchObject({ result: finalResult });

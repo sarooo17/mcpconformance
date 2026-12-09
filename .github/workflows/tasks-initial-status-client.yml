@@ -45,7 +45,7 @@ jobs:
         working-directory: .ext-tasks
       - name: Reproduce redundant requests on the actual library
         run: |
-          cp .github/tasks-validation/client-probe.test.ts .ext-tasks/packages/ext-tasks/src/client/
+          cp .github/tasks-validation/client-probe.fixture.ts .ext-tasks/packages/ext-tasks/src/client/client-probe.test.ts
           cd .ext-tasks/packages/ext-tasks
           TASK_SEED_PHASE=baseline npx vitest run src/client/client-probe.test.ts --reporter=verbose
       - name: Verify backwards-compatible optimization
@@ -53,6 +53,8 @@ jobs:
           node .github/tasks-validation/patch-client.mjs
           cd .ext-tasks/packages/ext-tasks
           TASK_SEED_PHASE=optimized npx vitest run src/client/client-probe.test.ts --reporter=verbose
+      - name: Update only the cancelled-task RPC expectation
+        run: node .github/tasks-validation/adapt-upstream-tests.mjs compatible
       - name: Typecheck and full regression suite with compatibility path
         run: |
           cd .ext-tasks
@@ -79,6 +81,13 @@ jobs:
         working-directory: .ext-tasks
       - name: Apply proposed strict contract
         run: node .github/tasks-validation/patch-schema.mjs
-      - name: Identify regressions with strict runtime validation
-        run: npm test
+      - name: Apply client optimization and adapt tests to strict semantics
+        run: |
+          node .github/tasks-validation/patch-client.mjs
+          node .github/tasks-validation/adapt-upstream-tests.mjs strict
+          cp .github/tasks-validation/client-probe.fixture.ts .ext-tasks/packages/ext-tasks/src/client/client-probe.test.ts
+      - name: Typecheck and full regression suite with strict contract
+        run: |
+          npm run typecheck --workspace @modelcontextprotocol/ext-tasks
+          TASK_SEED_PHASE=strict npm test
         working-directory: .ext-tasks
